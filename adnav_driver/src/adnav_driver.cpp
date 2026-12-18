@@ -27,6 +27,7 @@
  */
 
 #include "adnav_driver.h"
+#include <limits>
 
 namespace adnav{
 /**
@@ -69,6 +70,7 @@ Driver::Driver(): rclcpp::Node("adnav_driver"), msg_write_done_(false)
 	
 	// Open a new ANPP Log file for data logging
 	anpp_logger_.openFile("Log_", ".anpp", log_path_);
+	anpp_log_start_time_ = std::chrono::steady_clock::now();
 
 	// Open Communications with the device
 	communicator_ = std::make_unique<adnav::Communicator>(comms_data_);
@@ -107,6 +109,20 @@ Driver::~Driver() {
 	communicator_->close();
 }
 
+void Driver::writeAnppLog(const char* data, int size) {
+	if (anpp_log_duration_minutes_ > 0 &&
+		std::chrono::duration_cast<std::chrono::minutes>(
+			std::chrono::steady_clock::now() - anpp_log_start_time_).count() >=
+		anpp_log_duration_minutes_)
+	{
+		anpp_logger_.closeFile();
+		anpp_logger_.openFile("Log_", ".anpp", log_path_);
+		anpp_log_start_time_ = std::chrono::steady_clock::now();
+	}
+
+	anpp_logger_.writeAndIncrement(data, size);
+}
+
 /**
  * @brief Function to ask for device information from a Advanced navigation device and wait for its response. 
  */
@@ -130,7 +146,7 @@ void Driver::waitForDevicePacket() {
 		// Decode all data and act on only the device info data. 
 		if (bytes_received > 0)
 		{
-			anpp_logger_.writeAndIncrement((char*) an_decoder_pointer(&an_decoder), bytes_received);
+			writeAnppLog((char*) an_decoder_pointer(&an_decoder), bytes_received);
 			
 			// Increment the decode buffer length by the number of bytes received 
 			an_decoder_increment(&an_decoder, bytes_received);
@@ -477,6 +493,19 @@ void Driver::setupParams() {
 	this->declare_parameter<std::string>("log_path", "/~/.ros/log/", log_path_description);
 	log_path_ = this->get_parameter("log_path").as_string();
 
+	// ANPP log duration - Read Only
+	rcl_interfaces::msg::ParameterDescriptor anpp_log_duration_description = rcl_interfaces::msg::ParameterDescriptor();
+	anpp_log_duration_description.description =
+		"Maximum duration of each ANPP log file in minutes. 0 disables time-based rotation.";
+	anpp_log_duration_description.name = "anpp_log_duration_minutes";
+	anpp_log_duration_description.read_only = true;
+	rcl_interfaces::msg::IntegerRange log_duration_range;
+	log_duration_range.from_value = 0;
+	log_duration_range.to_value = std::numeric_limits<int64_t>::max();
+	log_duration_range.step = 1;
+	anpp_log_duration_description.integer_range.push_back(log_duration_range);
+	this->declare_parameter<int64_t>("anpp_log_duration_minutes", 10, anpp_log_duration_description);
+	anpp_log_duration_minutes_ = this->get_parameter("anpp_log_duration_minutes").as_int();
 
 	// Comms Select - Read only
 	rcl_interfaces::msg::ParameterDescriptor comms_select_description = rcl_interfaces::msg::ParameterDescriptor();
@@ -1427,7 +1456,7 @@ void Driver::decodePackets(an_decoder_t &an_decoder, const int &bytes) {
 	an_packet_t* an_packet;
 	if (bytes > 0){
 
-		anpp_logger_.writeAndIncrement((char*) an_decoder_pointer(&an_decoder), bytes);
+		writeAnppLog((char*) an_decoder_pointer(&an_decoder), bytes);
 		// Increment the decode buffer length by the number of bytes received 
 		an_decoder_increment(&an_decoder, bytes);
 

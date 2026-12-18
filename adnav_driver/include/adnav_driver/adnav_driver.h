@@ -126,6 +126,8 @@ class Driver : public rclcpp::Node // Inheriting gives every "this->" as a point
 
 		// Log files.
         std::string log_path_;
+		int64_t anpp_log_duration_minutes_ = 0;
+		std::chrono::steady_clock::time_point anpp_log_start_time_;
         adnav::Logger anpp_logger_;
         adnav::Logger rtcm_logger_;
 
@@ -223,6 +225,7 @@ class Driver : public rclcpp::Node // Inheriting gives every "this->" as a point
 
         //~~~~~~ Logging Functions
         void openLogFile();
+        void writeAnppLog(const char* data, int size);
         void statusErrLog(const std::string& errmsg);
         void statusWarnLog(const std::string& warnmsg);
 
